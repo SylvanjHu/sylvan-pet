@@ -1,0 +1,2 @@
+# 将下面一行加入到 ~/.codex/config.toml 中（把路径替换为你本机实际目录），Codex 每轮任务结束会自动通知宠物庆祝：
+notify = ["node", "<PATH_TO_SYLVAN_PET>/notify.mjs", "--codex-hook"]

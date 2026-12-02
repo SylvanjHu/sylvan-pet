@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<PATH_TO_SYLVAN_PET>/notify.mjs\" --claude-hook"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<PATH_TO_SYLVAN_PET>/notify.mjs\" --claude-hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<PATH_TO_SYLVAN_PET>/notify.mjs\" --claude-hook"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<PATH_TO_SYLVAN_PET>/notify.mjs\" --claude-hook"
+          }
+        ]
+      }
+    ]
+  }
+}

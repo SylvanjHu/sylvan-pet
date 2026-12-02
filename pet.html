@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sylvan Pet · 小松鼠 & 金太阳</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #f8fafc;
+      --border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --shadow: rgba(0, 0, 0, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111317;
+        --card: #181b21;
+        --border: #2a2f3a;
+        --fg: #f1f5f9;
+        --muted: #94a3b8;
+        --shadow: rgba(0, 0, 0, 0.36);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--background, var(--bg));
+      color: var(--foreground, var(--fg));
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+      font-size: 12px;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+    body.transparent { background: transparent; }
+    .wrap {
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--card-border, var(--border));
+      flex-wrap: wrap;
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #5FA86B;
+    }
+    .dot.pulse { animation: pulseDot 1.8s ease-in-out infinite; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(0.82); }
+    }
+    .label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--foreground, var(--fg));
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      background: transparent;
+      color: var(--foreground, var(--fg));
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 7px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .btn:hover { border-color: #D97736; }
+    .btn.active { background: #D97736; border-color: #D97736; color: #fff; }
+    .btn.active-err { background: #E05252; border-color: #E05252; color: #fff; }
+    .stage-box {
+      position: relative;
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--card-border, var(--border));
+      background: var(--card);
+      overflow: hidden;
+    }
+    body.minimal .controls { display: none; }
+    body.transparent .stage-box { background: transparent; border-color: transparent; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 172px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <div class="status">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusLabel" class="label">空闲 · 慢节奏发呆</span>
+      </div>
+      <div class="controls">
+        <button data-state="idle" class="btn active">空闲</button>
+        <button data-state="typing" class="btn">打字</button>
+        <button data-state="working" class="btn">执行</button>
+        <button data-state="done" class="btn">完成</button>
+        <button data-state="error" class="btn">报错</button>
+        <button id="btnNight" class="btn" title="切换昼夜">☾</button>
+      </div>
+    </div>
+    <div class="stage-box">
+      <canvas id="stage" tabindex="0"></canvas>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('minimal') === '1') document.body.classList.add('minimal');
+      if (qs.get('transparent') === '1') document.body.classList.add('transparent');
+
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d');
+      const statusDot = document.getElementById('statusDot');
+      const statusLabel = document.getElementById('statusLabel');
+      const stateBtns = document.querySelectorAll('.btn[data-state]');
+      const btnNight = document.getElementById('btnNight');
+
+      const PAL = {
+        fur: '#CF6E36', furLight: '#E89254', furDark: '#9A481E',
+        belly: '#FCE8C8', cheek: '#F28B7A', eye: '#231814', white: '#FFFFFF',
+        scarf: '#2E9E6E', scarfGold: '#F5C542',
+        sunYellow: '#F7CA44', sunOrange: '#EA5D32', sunGreen: '#2CA56D', sunBlue: '#2E7CC9', beak: '#3A322E',
+        acornCap: '#7A4928', acornNut: '#D79A59', goldAcorn: '#F5C542',
+        laptop: '#475569', screen: '#38BDF8', codeGreen: '#4ADE80',
+        camBody: '#383C42', camTop: '#D6DBE0', camLens: '#64B5F6',
+        book: '#4C7A67', paper: '#FBF5E6', wheel: '#4A5058',
+        errRed: '#E05252', sweat: '#60A5FA',
+        spark: ['#F7CA44', '#EA5D32', '#2CA56D', '#64B5F6']
+      };
+
+      const SPIN = ['·', '✢', '✳', '✶', '✻', '✽'];
+      const CODE = ['{ }', '/>', '01', 'fn', '=>'];
+      const META = {
+        idle:    { color: '#5FA86B', pulse: false, labels: ['空闲 · 慢节奏发呆', '空闲 · 慢悠悠溜达', '空闲 · 找你玩'] },
+        typing:  { color: '#F5C542', pulse: true,  labels: ['输入中 · 竖耳认真听', '输入中 · 记要点中', '输入中 · 凑近看屏幕'] },
+        working: { color: '#D97736', pulse: true,  labels: ['执行中 · 敲代码中', '执行中 · 仔细检查', '执行中 · 整理思路'] },
+        done:    { color: '#2CA56D', pulse: false, labels: ['已完成 · 干得漂亮', '已完成 · 拍张纪念', '已完成 · 送你金橡果'] },
+        error:   { color: '#E05252', pulse: true,  labels: ['出错啦 · 排查中', '出错啦 · 正在抢修'] }
+      };
+
+      let width = 380;
+      const height = 172;
+      let dpr = window.devicePixelRatio || 1;
+      let isNight = qs.get('night') === '1';
+      let hidden = false;
+
+      const pet = {
+        state: 'idle', variant: 0, variantTimer: 0, t: 0,
+        x: 170, targetX: null, dir: 1, vx: 0, jumpY: 0, jumpVel: 0,
+        blinkTimer: 2.6, isBlinking: false,
+        tailFlick: 0, tailNextFlick: 4.0, yawnTimer: 0, nextYawn: 11.0, surprisedTimer: 0,
+        idleBehavior: 'chill', idleTimer: 5.5, quietTime: 0,
+        bubble: null, happyTimer: 0, eatTimer: 0, doneTimer: 0, typingDecay: 0,
+        flashAlpha: 0, codeTimer: 0,
+        birdX: 232, birdY: 92, birdOffsetX: 62, birdOffsetY: -58,
+        birdExcite: 0, birdBlinkTimer: 3.1, birdBlinking: false,
+        pointerX: null, pointerY: null,
+        dragging: null, dragStartX: 0, dragStartY: 0, dragOffsetX: 0, dragOffsetY: 0, dragMoved: false,
+        squirrelTaps: [], birdTaps: [], keyBuffer: '',
+        wishTimer: 0, meteors: [], headPerchTimer: 0, rideTimer: 0, leaves: [],
+        acorns: [], particles: [], polaroids: [], stars: []
+      };
+
+      function getTheme() {
+        const s = getComputedStyle(document.documentElement);
+        return {
+          border: s.getPropertyValue('--border').trim() || '#e2e8f0',
+          muted: s.getPropertyValue('--muted').trim() || '#64748b',
+          card: s.getPropertyValue('--card').trim() || '#f8fafc',
+          fg: s.getPropertyValue('--fg').trim() || '#0f172a',
+          shadow: s.getPropertyValue('--shadow').trim() || 'rgba(0,0,0,0.08)'
+        };
+      }
+
+      function getHoverPos() {
+        const groundY = height - 24;
+        const slowBob = Math.sin(pet.t * 1.45) * 2.6;
+        const slowDrift = Math.cos(pet.t * 0.7) * 3.5;
+        return {
+          x: Math.max(26, Math.min(width - 26, pet.x + pet.birdOffsetX + slowDrift)),
+          y: Math.max(24, Math.min(groundY - 22, groundY + pet.birdOffsetY + slowBob))
+        };
+      }
+
+      function initStars() {
+        pet.stars = Array.from({ length: 18 }, () => ({
+          x: Math.random() * width, y: 10 + Math.random() * 88,
+          s: Math.random() > 0.7 ? 3 : 2, ph: Math.random() * Math.PI * 2
+        }));
+      }
+
+      function resize() {
+        const prevW = width;
+        width = Math.max(240, Math.floor(canvas.getBoundingClientRect().width));
+        dpr = window.devicePixelRatio || 1;
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        pet.x = Math.max(42, Math.min(width - 42, (pet.x / prevW) * width));
+        const h = getHoverPos();
+        pet.birdX = h.x; pet.birdY = h.y;
+        if (!pet.stars.length) initStars();
+      }
+
+      function px(ox, oy, p, x, y, w, h, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(ox + x * p), Math.round(oy + y * p), Math.round(w * p), Math.round(h * p));
+      }
+
+      function showBubble(text, ttl = 2.4) { pet.bubble = { text, ttl }; }
+
+      function spawnParticles(cx, cy, kind = 'heart', count = 4) {
+        for (let i = 0; i < count; i++) {
+          const a = -Math.PI * (0.18 + Math.random() * 0.64);
+          const spd = 28 + Math.random() * 44;
+          pet.particles.push({
+            x: cx + (Math.random() - 0.5) * 18, y: cy,
+            vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 8,
+            life: 0.85 + Math.random() * 0.35, maxLife: 1.2,
+            kind, text: CODE[i % CODE.length], color: PAL.spark[i % PAL.spark.length]
+          });
+        }
+      }
+
+      function updateHeader(customLabel) {
+        const m = META[pet.state];
+        statusDot.style.background = m.color;
+        statusDot.classList.toggle('pulse', m.pulse);
+        statusLabel.textContent = customLabel || m.labels[pet.variant % m.labels.length];
+        stateBtns.forEach(b => {
+          const on = b.dataset.state === pet.state;
+          b.classList.toggle('active', on && pet.state !== 'error');
+          b.classList.toggle('active-err', on && pet.state === 'error');
+        });
+      }
+
+      // 3 Sylvan-exclusive Easter eggs
+      function triggerWish() {
+        pet.wishTimer = 5.5; pet.idleBehavior = 'chill'; pet.rideTimer = 0;
+        pet.meteors = [
+          { x: width * 0.72, y: 12, vx: -155, vy: 58, delay: 0.1, life: 1.1 },
+          { x: width * 0.92, y: 20, vx: -175, vy: 66, delay: 1.3, life: 1.1 },
+          { x: width * 0.58, y: 8,  vx: -145, vy: 54, delay: 2.6, life: 1.1 }
+        ];
+        showBubble('★ 许个愿', 2.6);
+        updateHeader('彩蛋 · 一起看流星');
+      }
+
+      function triggerHeadPerch() {
+        pet.headPerchTimer = 5.6; pet.idleBehavior = 'chill'; pet.happyTimer = 2.4; pet.targetX = null;
+        spawnParticles(pet.x, height - 92, 'heart', 4);
+        showBubble('♪ 贴贴', 2.4);
+        updateHeader('彩蛋 · 金太阳停头顶啦');
+      }
+
+      function triggerBikeRide() {
+        pet.rideTimer = 6.0; pet.headPerchTimer = 0; pet.idleBehavior = 'chill'; pet.dir = 1;
+        pet.leaves = Array.from({ length: 6 }, (_, i) => ({
+          x: Math.random() * width, y: 22 + Math.random() * 110,
+          vx: -(62 + Math.random() * 45), vy: 6 + Math.random() * 10,
+          c: i % 2 ? '#F2A541' : '#5FA86B', ph: Math.random() * Math.PI * 2
+        }));
+        showBubble('慢骑兜风~', 2.2);
+        updateHeader('彩蛋 · Slow Days 兜风中');
+      }
+
+      function dropAcorn(x) {
+        if (pet.acorns.length >= 1) return;
+        pet.acorns.push({ x: Math.max(30, Math.min(width - 30, x)), y: height - 66, vx: (Math.random() - 0.5) * 16, vy: -22 });
+        pet.quietTime = 0; pet.surprisedTimer = 0.45;
+        if (pet.idleBehavior === 'nap') { pet.idleBehavior = 'chill'; showBubble('🌰!', 1.4); }
+      }
+
+      function hitZone(cx, cy) {
+        const groundY = height - 24;
+        if (Math.hypot(cx - pet.birdX, cy - pet.birdY) < 24) return 'bird';
+        if (Math.abs(cx - pet.x) < 36 && cy >= groundY - 76 && cy <= groundY + 10) return 'squirrel';
+        const dx = Math.abs(cx - pet.x);
+        if (dx >= 38 && dx <= 115 && cy >= groundY - 46 && cy <= groundY + 14) return 'feed';
+        return 'none';
+      }
+
+      function setState(nextState, customLabel) {
+        if (!META[nextState]) return;
+        const prev = pet.state;
+        const n = META[nextState].labels.length;
+        pet.state = nextState;
+        pet.variant = (prev === nextState) ? (pet.variant + 1) % n : Math.floor(Math.random() * n);
+        pet.variantTimer = 5.5;
+        pet.quietTime = 0; pet.idleBehavior = 'chill'; pet.targetX = null;
+        pet.rideTimer = 0; pet.wishTimer = 0;
+
+        if (nextState === 'typing') {
+          pet.typingDecay = 0;
+          if (pet.variant === 2) showBubble('...', 2.2);
+        } else if (nextState === 'working') {
+          pet.codeTimer = 0.7;
+        } else if (nextState === 'error') {
+          pet.jumpVel = -125; pet.birdExcite = 1.2; showBubble('!?', 2.2);
+        } else if (nextState === 'done') {
+          pet.doneTimer = 4.6; pet.happyTimer = 3.0; pet.jumpVel = -165; pet.birdExcite = 1.4;
+          if (pet.variant === 0) {
+            spawnParticles(pet.x, height - 74, 'confetti', 8);
+            spawnParticles(pet.birdX, pet.birdY, 'note', 3);
+            showBubble('✓', 2.4);
+          } else if (pet.variant === 1) {
+            pet.flashAlpha = 0.85;
+            pet.polaroids.push({ x: pet.x + pet.dir * 18, y: height - 74, vx: pet.dir * 24, vy: -48, rot: (Math.random() - 0.5) * 0.3, life: 1.8, maxLife: 1.8 });
+            showBubble('咔嚓!', 2.0);
+          } else {
+            spawnParticles(pet.x, height - 74, 'spark', 6);
+            showBubble('送你 🌰', 2.6);
+          }
+        }
+        updateHeader(customLabel);
+      }
+
+      // Public API + postMessage + SSE local hub sync
+      window.SylvanPet = {
+        setState,
+        setNight: (v) => { isNight = !!v; btnNight.textContent = isNight ? '☀' : '☾'; if (isNight) initStars(); },
+        feed: (x) => dropAcorn(x ?? width * 0.45),
+        easterEgg: (name) => name === 'wish' ? triggerWish() : name === 'sun' ? triggerHeadPerch() : triggerBikeRide()
+      };
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (d && d.type === 'agent:state' && d.state) setState(d.state, d.label);
+      });
+
+      function connectLocalHub() {
+        if (qs.get('sync') !== '1' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
+        const url = qs.get('hub') || 'http://127.0.0.1:47921/events';
+        try {
+          const es = new EventSource(url);
+          es.onmessage = (ev) => {
+            try {
+              const d = JSON.parse(ev.data);
+              if (d && d.state) setState(d.state, d.label);
+            } catch {}
+          };
+        } catch {}
+      }
+      connectLocalHub();
+
+      stateBtns.forEach(b => b.addEventListener('click', () => setState(b.dataset.state)));
+      btnNight.addEventListener('click', () => window.SylvanPet.setNight(!isNight));
+
+      canvas.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key.length === 1) {
+          pet.keyBuffer = (pet.keyBuffer + e.key.toLowerCase()).slice(-8);
+          if (pet.keyBuffer.endsWith('wish')) { triggerWish(); pet.keyBuffer = ''; return; }
+          if (pet.keyBuffer.endsWith('sun'))  { triggerHeadPerch(); pet.keyBuffer = ''; return; }
+          if (pet.keyBuffer.endsWith('slow')) { triggerBikeRide(); pet.keyBuffer = ''; return; }
+        }
+        if (pet.state !== 'typing') setState('typing');
+        pet.typingDecay = 2.4; pet.quietTime = 0;
+      });
+
+      function updateCursor(cx, cy) {
+        if (pet.dragging) { canvas.style.cursor = 'grabbing'; return; }
+        const z = hitZone(cx, cy);
+        canvas.style.cursor = (z === 'squirrel' || z === 'bird') ? 'grab' : (z === 'feed' ? 'pointer' : 'default');
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        canvas.focus();
+        const r = canvas.getBoundingClientRect();
+        const cx = e.clientX - r.left, cy = e.clientY - r.top;
+        const z = hitZone(cx, cy);
+        if (z === 'bird' || z === 'squirrel') {
+          pet.dragging = z; pet.dragStartX = cx; pet.dragStartY = cy; pet.dragMoved = false;
+          pet.targetX = null; pet.quietTime = 0;
+          if (z === 'squirrel') { pet.dragOffsetX = pet.x - cx; pet.dragOffsetY = (height - 24 + pet.jumpY) - cy; }
+          else { pet.dragOffsetX = pet.birdX - cx; pet.dragOffsetY = pet.birdY - cy; }
+          canvas.style.cursor = 'grabbing';
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        const r = canvas.getBoundingClientRect();
+        const cx = e.clientX - r.left, cy = e.clientY - r.top;
+        if (pet.dragging) {
+          if (Math.hypot(cx - pet.dragStartX, cy - pet.dragStartY) >= 5) pet.dragMoved = true;
+          if (pet.dragMoved) {
+            const groundY = height - 24;
+            if (pet.dragging === 'squirrel') {
+              const nx = Math.max(42, Math.min(width - 42, cx + pet.dragOffsetX));
+              if (Math.abs(nx - pet.x) > 0.5) pet.dir = nx > pet.x ? 1 : -1;
+              pet.x = nx;
+              pet.jumpY = Math.min(0, Math.max(-72, (cy + pet.dragOffsetY) - groundY));
+              pet.jumpVel = 0; pet.idleBehavior = 'chill'; pet.idleTimer = 8;
+            } else {
+              pet.birdX = Math.max(24, Math.min(width - 24, cx + pet.dragOffsetX));
+              pet.birdY = Math.max(22, Math.min(groundY - 18, cy + pet.dragOffsetY));
+              pet.birdOffsetX = pet.birdX - pet.x; pet.birdOffsetY = pet.birdY - groundY;
+              pet.headPerchTimer = 0;
+            }
+          }
+          return;
+        }
+        if (cx >= 0 && cx <= width && cy >= 0 && cy <= height) {
+          pet.pointerX = cx; pet.pointerY = cy; updateCursor(cx, cy);
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (!pet.dragging) return;
+        const moved = pet.dragMoved;
+        pet.dragging = null;
+        if (moved) pet._suppressClickUntil = performance.now() + 80;
+        if (pet.pointerX !== null) updateCursor(pet.pointerX, pet.pointerY);
+        else canvas.style.cursor = 'default';
+      });
+
+      canvas.addEventListener('mouseleave', () => {
+        if (!pet.dragging) { pet.pointerX = null; pet.pointerY = null; canvas.style.cursor = 'default'; }
+      });
+
+      canvas.addEventListener('dblclick', (e) => {
+        const r = canvas.getBoundingClientRect();
+        if (hitZone(e.clientX - r.left, e.clientY - r.top) === 'none') triggerBikeRide();
+      });
+
+      canvas.addEventListener('click', (e) => {
+        if (performance.now() < (pet._suppressClickUntil || 0)) return;
+        canvas.focus();
+        const r = canvas.getBoundingClientRect();
+        const cx = e.clientX - r.left, cy = e.clientY - r.top;
+        const groundY = height - 24, now = performance.now();
+        const z = hitZone(cx, cy);
+
+        if (z === 'bird') {
+          pet.quietTime = 0;
+          pet.birdTaps = pet.birdTaps.filter(ts => now - ts < 1400);
+          pet.birdTaps.push(now);
+          if (pet.birdTaps.length >= 3) { pet.birdTaps = []; triggerHeadPerch(); return; }
+          pet.birdExcite = 1.0; spawnParticles(pet.birdX, pet.birdY - 6, 'note', 3); showBubble('♪', 1.4);
+          return;
+        }
+        if (z === 'squirrel') {
+          pet.quietTime = 0;
+          pet.squirrelTaps = pet.squirrelTaps.filter(ts => now - ts < 1800);
+          pet.squirrelTaps.push(now);
+          if (pet.squirrelTaps.length >= 5) { pet.squirrelTaps = []; triggerWish(); return; }
+          if (pet.idleBehavior === 'nap') { pet.idleBehavior = 'chill'; showBubble('嗯~', 1.4); }
+          else { pet.jumpVel = -145; pet.happyTimer = 1.1; pet.tailFlick = 0.6; spawnParticles(pet.x, groundY - 58, 'heart', 4); }
+          return;
+        }
+        if (z === 'feed') dropAcorn(cx);
+      });
+
+      function updateIdleBrain(dt) {
+        if (pet.rideTimer > 0 || pet.wishTimer > 0 || pet.headPerchTimer > 0) return;
+        pet.quietTime += dt; pet.idleTimer -= dt;
+        if (pet.idleTimer > 0) return;
+        if (pet.quietTime > 20 && pet.idleBehavior !== 'nap') {
+          pet.idleBehavior = 'nap'; pet.targetX = null; pet.idleTimer = 12;
+          updateHeader('空闲 · 团尾巴小憩'); return;
+        }
+        const r = Math.random();
+        if (r < 0.34) {
+          pet.idleBehavior = 'wander'; pet.targetX = 56 + Math.random() * Math.max(80, width - 130);
+          pet.idleTimer = 6 + Math.random() * 4; updateHeader('空闲 · 慢悠悠溜达');
+        } else if (r < 0.66) {
+          pet.idleBehavior = 'seek';
+          pet.targetX = pet.pointerX !== null ? Math.max(54, Math.min(width - 80, pet.pointerX)) : width * 0.44;
+          pet.jumpVel = -105; pet.tailFlick = 0.5;
+          const p = ['🌰?', '👀', '摸摸?', '♪'];
+          showBubble(p[Math.floor(Math.random() * p.length)], 2.4);
+          pet.idleTimer = 6.5; updateHeader('空闲 · 凑过来找你玩');
+        } else {
+          pet.idleBehavior = 'chill'; pet.targetX = null;
+          pet.idleTimer = 5.5 + Math.random() * 4; updateHeader('空闲 · 抱橡果发呆');
+        }
+      }
+
+      function getBirdExpr() {
+        if (pet.dragging === 'bird' && pet.dragMoved) return 'surprised';
+        if (pet.state === 'error') return 'panic';
+        if (pet.wishTimer > 0) return 'starry';
+        if (pet.headPerchTimer > 0) return 'cuddle';
+        if (pet.state === 'idle' && pet.idleBehavior === 'nap' && pet.birdExcite <= 0) return 'sleep';
+        if (pet.birdExcite > 0 || pet.state === 'done') return 'sing';
+        if (pet.state === 'working') return 'focused';
+        return 'normal';
+      }
+
+      function getSquirrelExpr() {
+        if ((pet.dragging === 'squirrel' && pet.dragMoved) || pet.surprisedTimer > 0) return 'surprised';
+        if (pet.state === 'error') return 'dizzy';
+        if (pet.wishTimer > 0) return 'starry';
+        if (pet.eatTimer > 0) return 'munch';
+        if (pet.state === 'done' && pet.variant === 2) return 'proud';
+        if (pet.happyTimer > 0 || pet.state === 'done' || pet.headPerchTimer > 0) return 'happy';
+        if (pet.state === 'working') return pet.variant === 1 ? 'curious' : 'focused';
+        if (pet.state === 'typing' || pet.idleBehavior === 'seek') return 'curious';
+        if (pet.yawnTimer > 0) return 'yawn';
+        return 'normal';
+      }
+
+      function drawBird(bx, by, p) {
+        const expr = getBirdExpr();
+        const sleep = expr === 'sleep', gaze = expr === 'starry', cuddle = expr === 'cuddle';
+        const flap = (!sleep && !cuddle) && (pet.birdExcite > 0 || expr === 'surprised' || expr === 'panic' ? Math.sin(pet.t * 10) > 0.1 : Math.sin(pet.t * 4.2) > 0.35);
+        const ox = Math.round(bx - 4 * p), oy = Math.round(by - 4 * p);
+
+        px(ox, oy, p, 6, 4, 2, 1, PAL.sunGreen);
+        px(ox, oy, p, 7, 5, 2, 1, PAL.sunBlue);
+        px(ox, oy, p, 2, 1, 4, 4, PAL.sunYellow);
+        px(ox, oy, p, 2, 3, 3, 2, PAL.sunOrange);
+        px(ox, oy, p, 2, 2, cuddle || expr === 'sing' ? 1.3 : 1, 1, cuddle ? PAL.cheek : PAL.sunOrange);
+
+        if (flap) { px(ox, oy, p, 4, 0, 2, 2, PAL.sunGreen); px(ox, oy, p, 5, 1, 2, 1, PAL.sunYellow); }
+        else { px(ox, oy, p, 4, 2, 2.8, 2, PAL.sunGreen); px(ox, oy, p, 5, 3, 1, 1, PAL.sunBlue); }
+
+        if (expr === 'sing' || expr === 'surprised' || expr === 'panic') {
+          px(ox, oy, p, 0.9, 1.7, 1.1, 0.7, PAL.beak); px(ox, oy, p, 1.0, 2.7, 1.0, 0.65, PAL.beak);
+        } else { px(ox, oy, p, 1, gaze ? 1.5 : 2, 1, 1.3, PAL.beak); }
+
+        if (sleep || pet.birdBlinking) px(ox, oy, p, 2.4, 2.0, 1.1, 0.35, PAL.eye);
+        else if (cuddle || expr === 'sing') { px(ox, oy, p, 2.3, 1.6, 1.1, 0.35, PAL.eye); px(ox, oy, p, 2.1, 1.9, 0.35, 0.35, PAL.eye); px(ox, oy, p, 3.2, 1.9, 0.35, 0.35, PAL.eye); }
+        else if (expr === 'panic') { px(ox, oy, p, 2.4, 1.5, 0.9, 0.35, PAL.eye); px(ox, oy, p, 2.4, 2.1, 0.9, 0.35, PAL.eye); }
+        else if (expr === 'surprised') { px(ox, oy, p, 2.3, 1.3, 1.2, 1.2, PAL.eye); px(ox, oy, p, 2.5, 1.5, 0.45, 0.45, PAL.white); }
+        else if (expr === 'focused') px(ox, oy, p, 2.4, 1.7, 1.1, 0.65, PAL.eye);
+        else if (gaze) { px(ox, oy, p, 2.4, 1.2, 1.1, 1.1, PAL.eye); px(ox, oy, p, 2.6, 1.35, 0.5, 0.5, PAL.sunYellow); }
+        else { px(ox, oy, p, 2.5, 1.5, 0.9, 0.9, PAL.eye); px(ox, oy, p, 2.6, 1.5, 0.35, 0.35, PAL.white); }
+
+        px(ox, oy, p, 3, 5, 0.6, 0.8, PAL.beak); px(ox, oy, p, 4.4, 5, 0.6, 0.8, PAL.beak);
+      }
+
+      function drawNapSquirrel(cx, groundY, p) {
+        const b = Math.sin(pet.t * 1.4) * 0.16;
+        const ox = Math.round(cx - 7 * p), oy = Math.round(groundY - 7.4 * p);
+        const theme = getTheme();
+        ctx.fillStyle = theme.shadow;
+        ctx.beginPath(); ctx.ellipse(cx, groundY + 2, 38, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+
+        px(ox, oy, p, 0.5, 2.5 + b, 6, 4.5, PAL.fur); px(ox, oy, p, 1.5, 1.8 + b, 4, 2, PAL.furLight);
+        px(ox, oy, p, 5, 3 + b, 7, 4.2, PAL.fur); px(ox, oy, p, 6, 4.2 + b, 4.5, 2.6, PAL.belly);
+        px(ox, oy, p, 7.5, 3 + b, 1.5, 4, PAL.scarf); px(ox, oy, p, 9.5, 2.8, 4.5, 4, PAL.fur);
+        px(ox, oy, p, 10, 1.6, 1.4, 1.5, PAL.fur); px(ox, oy, p, 12.2, 1.8, 1.4, 1.3, PAL.fur);
+        px(ox, oy, p, 11.2, 4.7, 1.4, 0.4, PAL.eye); px(ox, oy, p, 13.6, 4.8, 0.7, 0.7, PAL.eye);
+
+        const zp = (pet.t * 0.55) % 1;
+        ctx.save(); ctx.globalAlpha = 1 - Math.abs(zp - 0.5) * 2;
+        ctx.fillStyle = isNight ? '#F7CA44' : theme.muted; ctx.font = 'bold 12px monospace';
+        ctx.fillText('zZ', cx + 30 + zp * 6, oy + 2 - zp * 15); ctx.restore();
+      }
+
+      function drawSquirrel(cx, groundY, p) {
+        if (pet.state === 'idle' && pet.idleBehavior === 'nap' && pet.rideTimer <= 0 && pet.wishTimer <= 0 && pet.headPerchTimer <= 0 && pet.dragging !== 'squirrel') {
+          drawNapSquirrel(cx, groundY, p); return;
+        }
+        const expr = getSquirrelExpr();
+        const riding = pet.rideTimer > 0, gazing = expr === 'starry', isErr = expr === 'dizzy';
+        const moving = Math.abs(pet.vx) > 6 || riding;
+        const step = moving ? (Math.floor(pet.t * 9) % 2) : 0;
+
+        let bobY = 0;
+        let tailWag = Math.sin(pet.t * 1.1) * 0.14 + (pet.tailFlick > 0 ? Math.sin(pet.t * 8) * 0.35 * pet.tailFlick : 0);
+        let earPerk = expr === 'surprised' ? -0.55 : (expr === 'curious' ? -0.3 : (expr === 'yawn' ? 0.25 : 0));
+        const shakeX = isErr ? Math.sin(pet.t * 24) * 0.9 : 0;
+
+        if (pet.state === 'typing') bobY = Math.sin(pet.t * 3.2) * p * 0.12;
+        else if (pet.state === 'working') bobY = Math.sin(pet.t * 2.4) * p * 0.12;
+        else if (pet.state === 'done') { bobY = -Math.abs(Math.sin(pet.t * 5.2)) * p * 0.65; tailWag = Math.sin(pet.t * 5) * 0.45; }
+        else if (moving) { bobY = step ? -p * 0.35 : 0; tailWag = Math.sin(pet.t * 6) * 0.3; }
+
+        const theme = getTheme();
+        const sc = Math.max(0.45, 1 + (bobY + pet.jumpY) / 70);
+        ctx.fillStyle = theme.shadow;
+        ctx.beginPath(); ctx.ellipse(cx, groundY + 2, 35 * sc, 4.5 * sc, 0, 0, Math.PI * 2); ctx.fill();
+
+        ctx.save();
+        ctx.translate(Math.round(cx + shakeX), Math.round(groundY));
+        if (pet.dir < 0) ctx.scale(-1, 1);
+
+        if (riding) {
+          const wy = -2.5 * p, sp = Math.floor(pet.t * 10) % 2;
+          [-4.2 * p, 4.8 * p].forEach(wx => {
+            ctx.strokeStyle = PAL.wheel; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.arc(wx, wy, 2.2 * p, 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 1.2; ctx.beginPath();
+            if (sp === 0) { ctx.moveTo(wx - 2 * p, wy); ctx.lineTo(wx + 2 * p, wy); ctx.moveTo(wx, wy - 2 * p); ctx.lineTo(wx, wy + 2 * p); }
+            else { ctx.moveTo(wx - 1.5 * p, wy - 1.5 * p); ctx.lineTo(wx + 1.5 * p, wy + 1.5 * p); }
+            ctx.stroke();
+          });
+          ctx.strokeStyle = PAL.scarf; ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-4.2 * p, wy); ctx.lineTo(0, wy - 2 * p); ctx.lineTo(3.6 * p, wy - 2.4 * p); ctx.lineTo(4.8 * p, wy);
+          ctx.moveTo(3.6 * p, wy - 2.4 * p); ctx.lineTo(3.2 * p, wy - 4 * p); ctx.lineTo(4.3 * p, wy - 4.2 * p);
+          ctx.stroke();
+        }
+
+        const ox = -7 * p, sy = -12 * p + bobY + pet.jumpY + (riding ? -2.2 * p : 0);
+
+        // Tail, Body, Scarf
+        px(ox, sy, p, 0, 5 + tailWag, 3, 5, PAL.fur); px(ox, sy, p, -1, 2 + tailWag, 4, 4, PAL.fur);
+        px(ox, sy, p, 0, 1 + tailWag, 3, 2, PAL.furLight); px(ox, sy, p, 2, 2 + tailWag, 2, 2, PAL.furLight);
+        px(ox, sy, p, 1, 7 + tailWag, 2, 3, PAL.furDark);
+        px(ox, sy, p, 3, 5, 7, 6, PAL.fur); px(ox, sy, p, 6, 6, 4, 4, PAL.belly);
+        px(ox, sy, p, 4, 5, 6, 1.3, PAL.scarf); px(ox, sy, p, 5, 5, 1.3, 1.3, PAL.scarfGold); px(ox, sy, p, 8, 5, 1.3, 1.3, PAL.scarfGold);
+        if (riding) {
+          const fl = Math.sin(pet.t * 8) * 0.25;
+          px(ox, sy, p, 2, 5.2 + fl, 2.5, 1.1, PAL.scarf); px(ox, sy, p, 1, 5.5 + fl, 1.2, 0.9, PAL.scarfGold);
+        }
+
+        // Head & Ears
+        px(ox, sy, p, 4, 1, 7, 4.5, PAL.fur); px(ox, sy, p, 5, 0.6, 5, 1, PAL.furLight);
+        px(ox, sy, p, 4.2, -1 + earPerk, 1.8, 2 - earPerk, PAL.fur); px(ox, sy, p, 4.6, -0.5 + earPerk, 1, 1, PAL.belly);
+        px(ox, sy, p, 8.6, -1 + earPerk, 1.8, 2 - earPerk, PAL.fur); px(ox, sy, p, 9.0, -0.5 + earPerk, 1, 1, PAL.belly);
+
+        // Snout, Cheek, Mouth
+        const puff = expr === 'munch' ? Math.abs(Math.sin(pet.t * 16)) * 0.45 : 0;
+        px(ox, sy, p, 10.5, 3, 1.3, 1.6, PAL.belly); px(ox, sy, p, 11.2, 3, 0.8, 0.8, PAL.eye);
+        px(ox, sy, p, 8.4, 3.7, 1.3 + puff, 0.75 + puff * 0.5, PAL.cheek);
+
+        if (expr === 'surprised' || expr === 'yawn') px(ox, sy, p, 10.2, 4.1, 0.85, expr === 'yawn' ? 1.0 : 0.8, PAL.eye);
+        else if (expr === 'happy' || expr === 'proud') { px(ox, sy, p, 10.0, 4.2, 1.1, 0.35, PAL.eye); px(ox, sy, p, 10.9, 3.9, 0.35, 0.35, PAL.eye); }
+        else if (expr === 'curious' || expr === 'starry') px(ox, sy, p, 10.4, 4.2, 0.65, 0.55, PAL.eye);
+        else if (expr === 'dizzy') { px(ox, sy, p, 9.9, 4.3, 0.5, 0.35, PAL.eye); px(ox, sy, p, 10.4, 4.0, 0.5, 0.35, PAL.eye); px(ox, sy, p, 10.9, 4.3, 0.5, 0.35, PAL.eye); }
+        else if (expr === 'focused') px(ox, sy, p, 10.1, 4.3, 1.0, 0.32, PAL.eye);
+
+        // Eyes
+        let ex = 0, ey = 0;
+        if (gazing) { ex = 0.2; ey = -0.35; }
+        else if (pet.state === 'typing') ex = Math.sin(pet.t * 3.5) * 0.22;
+        else if (pet.pointerX !== null && (expr === 'normal' || expr === 'curious')) {
+          ex = Math.max(-0.22, Math.min(0.25, ((pet.pointerX - cx) * pet.dir) / 240));
+          ey = Math.max(-0.2, Math.min(0.2, (pet.pointerY - (groundY - 48)) / 200));
+        }
+
+        if (expr === 'dizzy') {
+          px(ox, sy, p, 8.4, 2.2, 1.3, 0.45, PAL.eye); px(ox, sy, p, 8.4, 3.0, 1.3, 0.45, PAL.eye);
+          px(ox, sy, p, 9.3, 2.6, 0.45, 0.45, PAL.eye); px(ox, sy, p, 6.2, 1.3, 0.8, 1.2, PAL.sweat);
+        } else if (expr === 'surprised') { px(ox, sy, p, 8.2, 1.7, 1.7, 1.8, PAL.eye); px(ox, sy, p, 8.5, 2.0, 0.65, 0.65, PAL.white); }
+        else if (expr === 'starry') { px(ox, sy, p, 8.3, 1.8, 1.6, 1.6, PAL.eye); px(ox, sy, p, 8.6, 2.0, 0.75, 0.75, PAL.sunYellow); px(ox, sy, p, 9.3, 2.8, 0.35, 0.35, PAL.white); }
+        else if (expr === 'happy' || expr === 'munch') { px(ox, sy, p, 8.4, 2.3, 1.5, 0.45, PAL.eye); px(ox, sy, p, 8.1, 2.7, 0.45, 0.45, PAL.eye); px(ox, sy, p, 9.7, 2.7, 0.45, 0.45, PAL.eye); }
+        else if (expr === 'proud') { px(ox, sy, p, 8.3, 2.1, 1.6, 0.4, PAL.furDark); px(ox, sy, p, 8.5, 2.5, 1.3, 0.85, PAL.eye); px(ox, sy, p, 8.7, 2.6, 0.4, 0.4, PAL.white); }
+        else if (expr === 'focused') { px(ox, sy, p, 8.2, 1.9, 1.7, 0.42, PAL.furDark); px(ox, sy, p, 8.4, 2.4, 1.4, 0.8, PAL.eye); px(ox, sy, p, 9.2, 2.5, 0.35, 0.35, PAL.white); }
+        else if (expr === 'yawn') px(ox, sy, p, 8.3, 2.6, 1.5, 0.5, PAL.eye);
+        else if (pet.isBlinking) px(ox, sy, p, 8.4, 2.8, 1.4, 0.4, PAL.eye);
+        else {
+          const h = expr === 'curious' ? 1.55 : 1.4;
+          px(ox, sy, p, 8.5 + ex, 2.0 + ey, 1.35, h, PAL.eye); px(ox, sy, p, 8.65 + ex, 2.1 + ey, 0.48, 0.48, PAL.white);
+          if (expr === 'curious') px(ox, sy, p, 8.3, 1.45, 1.5, 0.3, PAL.furDark);
+        }
+
+        // Feet
+        if (!riding) {
+          const dang = pet.dragging === 'squirrel' && pet.jumpY < -6;
+          const lf = dang ? Math.sin(pet.t * 14) * 0.45 : (moving && step === 0 ? -0.5 : 0);
+          const rf = dang ? -Math.sin(pet.t * 14) * 0.45 : (moving && step === 1 ? -0.5 : 0);
+          px(ox, sy, p, 4.2, 10.8 + lf, 2, 1.2, PAL.furDark); px(ox, sy, p, 7.8, 10.8 + rf, 2, 1.2, PAL.furDark);
+        }
+
+        // Props
+        if (pet.eatTimer > 0) {
+          const nib = Math.sin(pet.t * 16) * 0.2;
+          px(ox, sy, p, 9.7, 6.2 + nib, 1.7, 1.5, PAL.acornNut); px(ox, sy, p, 9.5, 5.6 + nib, 2.1, 0.7, PAL.acornCap);
+        } else if (!riding && !gazing && pet.state === 'working' && pet.variant === 0) {
+          const lx = ox + 10.6 * p, ly = -3.4 * p;
+          px(lx, ly, p, 0, 2.4, 4.6, 0.7, PAL.laptop); px(lx, ly, p, 2.6, 0, 1.8, 2.5, PAL.laptop);
+          px(lx, ly, p, 2.4, 0.3, 1.4, 1.8, PAL.screen); px(lx, ly, p, 2.6, 0.7 + (Math.floor(pet.t * 3.5) % 2) * 0.4, 0.9, 0.3, PAL.codeGreen);
+        } else if (!riding && !gazing && ((pet.state === 'working' && pet.variant === 2) || (pet.state === 'typing' && pet.variant === 1))) {
+          const bx = ox + 11 * p, by = -2.2 * p;
+          px(bx, by, p, 0, 0.4, 4.8, 2.0, PAL.book); px(bx, by, p, 0.3, 0, 1.9, 2.0, PAL.paper); px(bx, by, p, 2.6, 0, 1.9, 2.0, PAL.paper);
+          px(bx, by, p, 3.0 + Math.sin(pet.t * 8) * 0.3, -0.7, 0.5, 1.5, PAL.sunYellow);
+        } else if (!riding && !gazing && ((pet.state === 'working' && pet.variant === 1) || (pet.state === 'done' && pet.variant === 1))) {
+          px(ox, sy, p, 9.4, 5.8, 3.2, 2.2, PAL.camBody); px(ox, sy, p, 9.4, 5.4, 3.2, 0.5, PAL.camTop); px(ox, sy, p, 10.5, 6.2, 1.3, 1.3, PAL.camLens);
+          if (pet.flashAlpha > 0.05) { ctx.save(); ctx.globalAlpha = pet.flashAlpha; ctx.fillStyle = '#FFF9DB'; ctx.beginPath(); ctx.arc(ox + 12.2 * p, sy + 6.4 * p, 20 * pet.flashAlpha + 6, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+        } else if (!riding && !gazing && pet.state === 'done' && pet.variant === 2) {
+          px(ox, sy, p, 9.6, 5.8, 2.0, 1.8, PAL.goldAcorn); px(ox, sy, p, 9.4, 5.2, 2.4, 0.8, PAL.acornCap);
+        } else if (!riding && !gazing && pet.state === 'idle' && !moving) {
+          px(ox, sy, p, 9.5, 7.1, 1.8, 1.5, PAL.acornNut); px(ox, sy, p, 9.3, 6.5, 2.2, 0.7, PAL.acornCap);
+        }
+
+        ctx.restore();
+
+        if (pet.state === 'working' && !riding && !gazing) {
+          ctx.fillStyle = '#D97736'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center';
+          ctx.fillText(SPIN[Math.floor(pet.t * 4) % SPIN.length], cx, groundY - 12 * p - 12);
+        } else if (isErr) {
+          ctx.fillStyle = PAL.errRed; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center';
+          ctx.fillText('!', cx, groundY - 12 * p - 12);
+        }
+      }
+
+      function drawBubble(x, y, text, alpha) {
+        const theme = getTheme();
+        ctx.save(); ctx.globalAlpha = alpha; ctx.font = '11px monospace';
+        const bw = ctx.measureText(text).width + 12, bh = 20;
+        const bx = Math.round(Math.max(8, Math.min(width - bw - 8, x - bw / 2)));
+        const by = Math.round(Math.max(6, y - bh));
+        ctx.fillStyle = isNight ? '#1e293b' : theme.card;
+        ctx.strokeStyle = isNight ? '#475569' : theme.border;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = isNight ? '#f8fafc' : theme.fg;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      document.addEventListener('visibilitychange', () => { hidden = document.hidden; });
+
+      let last = performance.now();
+      function frame(now) {
+        requestAnimationFrame(frame);
+        if (hidden) { last = now; return; }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        pet.t += dt;
+
+        if (pet.happyTimer > 0) pet.happyTimer = Math.max(0, pet.happyTimer - dt);
+        if (pet.eatTimer > 0) pet.eatTimer = Math.max(0, pet.eatTimer - dt);
+        if (pet.birdExcite > 0) pet.birdExcite = Math.max(0, pet.birdExcite - dt);
+        if (pet.flashAlpha > 0) pet.flashAlpha = Math.max(0, pet.flashAlpha - dt * 2.5);
+        if (pet.tailFlick > 0) pet.tailFlick = Math.max(0, pet.tailFlick - dt * 1.4);
+        if (pet.surprisedTimer > 0) pet.surprisedTimer = Math.max(0, pet.surprisedTimer - dt);
+        if (pet.yawnTimer > 0) pet.yawnTimer = Math.max(0, pet.yawnTimer - dt);
+        if (pet.bubble) { pet.bubble.ttl -= dt; if (pet.bubble.ttl <= 0) pet.bubble = null; }
+
+        pet.tailNextFlick -= dt;
+        if (pet.tailNextFlick <= 0) { pet.tailFlick = 0.45; pet.tailNextFlick = 4.5 + Math.random() * 4; }
+        if (pet.state === 'idle' && pet.idleBehavior === 'chill') {
+          pet.nextYawn -= dt;
+          if (pet.nextYawn <= 0) { pet.yawnTimer = 1.3; pet.nextYawn = 10 + Math.random() * 8; }
+        }
+
+        if (pet.wishTimer > 0) {
+          pet.wishTimer = Math.max(0, pet.wishTimer - dt);
+          pet.meteors.forEach(m => { if (m.delay > 0) m.delay -= dt; else if (m.life > 0) { m.life -= dt; m.x += m.vx * dt; m.y += m.vy * dt; } });
+          if (pet.wishTimer === 0) updateHeader();
+        }
+        if (pet.headPerchTimer > 0) { pet.headPerchTimer = Math.max(0, pet.headPerchTimer - dt); if (pet.headPerchTimer === 0) updateHeader(); }
+        if (pet.rideTimer > 0) {
+          pet.rideTimer = Math.max(0, pet.rideTimer - dt);
+          pet.leaves.forEach(lf => { lf.x += lf.vx * dt; lf.y += (lf.vy + Math.sin(pet.t * 3 + lf.ph) * 9) * dt; if (lf.x < -10) { lf.x = width + 8; lf.y = 20 + Math.random() * 110; } });
+          if (pet.rideTimer === 0) updateHeader();
+        }
+
+        if (pet.typingDecay > 0) { pet.typingDecay -= dt; if (pet.typingDecay <= 0 && pet.state === 'typing') setState('idle'); }
+        if (pet.state === 'working' || pet.state === 'typing') {
+          pet.variantTimer -= dt;
+          if (pet.variantTimer <= 0) { pet.variant = (pet.variant + 1) % META[pet.state].labels.length; pet.variantTimer = 5.6 + Math.random() * 2; updateHeader(); }
+          if (pet.state === 'working' && pet.variant === 0) { pet.codeTimer -= dt; if (pet.codeTimer <= 0) { pet.codeTimer = 1.3; spawnParticles(pet.x + pet.dir * 30, height - 62, 'code', 1); } }
+        }
+        if (pet.state === 'done') {
+          pet.doneTimer -= dt;
+          if (pet.doneTimer <= 0) { pet.state = 'idle'; pet.idleBehavior = 'chill'; pet.idleTimer = 5.5; updateHeader('空闲 · 随时待命'); }
+        }
+
+        pet.blinkTimer -= dt;
+        if (pet.blinkTimer <= 0) { pet.isBlinking = !pet.isBlinking; pet.blinkTimer = pet.isBlinking ? 0.13 : 2.6 + Math.random() * 3; }
+        pet.birdBlinkTimer -= dt;
+        if (pet.birdBlinkTimer <= 0) { pet.birdBlinking = !pet.birdBlinking; pet.birdBlinkTimer = pet.birdBlinking ? 0.14 : 3.0 + Math.random() * 3.2; }
+
+        const groundY = height - 24, p = width < 320 ? 4.5 : 5.2, hover = getHoverPos();
+
+        for (let i = pet.acorns.length - 1; i >= 0; i--) {
+          const a = pet.acorns[i];
+          a.vy += 400 * dt; a.x += a.vx * dt; a.y += a.vy * dt;
+          if (a.y >= groundY - 4) { a.y = groundY - 4; a.vy = -a.vy * 0.36; a.vx *= 0.6; if (Math.abs(a.vy) < 16) a.vy = 0; }
+        }
+
+        pet.vx = 0;
+        if (pet.dragging !== 'squirrel') {
+          if (pet.rideTimer > 0) pet.x += (width * 0.42 - pet.x) * Math.min(1, dt * 2.5);
+          else if (pet.acorns.length > 0 && pet.idleBehavior !== 'nap' && pet.headPerchTimer <= 0) {
+            const a = pet.acorns[0], dx = a.x - pet.x;
+            if (Math.abs(dx) > 16) { pet.dir = dx > 0 ? 1 : -1; pet.vx = pet.dir * 105; pet.x += pet.vx * dt; }
+            else if (a.y >= groundY - 10) { pet.acorns.shift(); pet.eatTimer = 1.0; pet.happyTimer = 0.9; pet.jumpVel = -95; spawnParticles(pet.x, groundY - 52, 'heart', 3); }
+          } else if (pet.state === 'idle') {
+            updateIdleBrain(dt);
+            if (pet.targetX !== null) {
+              const dx = pet.targetX - pet.x;
+              if (Math.abs(dx) > 6) { pet.dir = dx > 0 ? 1 : -1; pet.vx = pet.dir * 52; pet.x += pet.vx * dt; }
+              else pet.targetX = null;
+            }
+          }
+          pet.x = Math.max(42, Math.min(width - 42, pet.x));
+          if (pet.jumpY < 0 || pet.jumpVel < 0) { pet.jumpVel += 600 * dt; pet.jumpY += pet.jumpVel * dt; if (pet.jumpY >= 0) { pet.jumpY = 0; pet.jumpVel = 0; } }
+        }
+
+        if (pet.dragging !== 'bird') {
+          let tx = hover.x, ty = hover.y;
+          if (pet.headPerchTimer > 0) { tx = pet.x + pet.dir * 2; ty = groundY - 12 * p - 9 + pet.jumpY; }
+          else if (pet.state === 'idle' && pet.idleBehavior === 'nap') { tx = pet.x - 14; ty = groundY - 38; }
+          else if (pet.rideTimer > 0) { tx = pet.x + 56; ty = groundY - 62 + Math.sin(pet.t * 1.8) * 2.5; }
+          else if (pet.state === 'typing' && pet.variant === 2) { tx = pet.x + pet.dir * 42; ty = groundY - 48 + Math.sin(pet.t * 1.6) * 2; }
+          else if (pet.state === 'error') { tx = pet.x + pet.dir * 44; ty = groundY - 56 + Math.sin(pet.t * 3) * 2; }
+          const bdx = tx - pet.birdX, bdy = ty - pet.birdY, bd = Math.hypot(bdx, bdy);
+          if (bd > 0.3) { const spd = Math.min(bd, (bd > 28 ? 140 : 48) * dt); pet.birdX += (bdx / bd) * spd; pet.birdY += (bdy / bd) * spd; }
+        }
+
+        for (let i = pet.polaroids.length - 1; i >= 0; i--) { const pl = pet.polaroids[i]; pl.life -= dt; pl.x += pl.vx * dt; pl.y += pl.vy * dt; pl.vy += 38 * dt; if (pl.life <= 0) pet.polaroids.splice(i, 1); }
+        for (let i = pet.particles.length - 1; i >= 0; i--) { const pt = pet.particles[i]; pt.life -= dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += (pt.kind === 'code' ? -12 : 78) * dt; if (pt.life <= 0) pet.particles.splice(i, 1); }
+
+        // Render
+        ctx.clearRect(0, 0, width, height);
+        const theme = getTheme();
+        if (isNight) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.74)'; ctx.fillRect(0, 0, width, height);
+          if (pet.rideTimer > 0) {
+            const g = ctx.createLinearGradient(0, 0, width, 68);
+            g.addColorStop(0, 'rgba(46,158,110,0.22)'); g.addColorStop(0.5, 'rgba(56,189,248,0.16)'); g.addColorStop(1, 'rgba(247,202,68,0.12)');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, width, 68);
+          }
+          pet.stars.forEach(s => { ctx.fillStyle = `rgba(254,243,199,${(0.35 + 0.55 * Math.abs(Math.sin(pet.t * 1.1 + s.ph))).toFixed(2)})`; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.s, s.s); });
+        }
+
+        if (pet.wishTimer > 0) {
+          pet.meteors.forEach(m => {
+            if (m.delay > 0 || m.life <= 0) return;
+            ctx.save(); ctx.globalAlpha = Math.min(1, m.life);
+            const g = ctx.createLinearGradient(m.x, m.y, m.x - m.vx * 0.2, m.y - m.vy * 0.2);
+            g.addColorStop(0, '#F59E0B'); g.addColorStop(1, 'rgba(245,158,11,0)');
+            ctx.strokeStyle = g; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - m.vx * 0.2, m.y - m.vy * 0.2); ctx.stroke();
+            ctx.fillStyle = isNight ? '#FFFFFF' : '#F59E0B'; ctx.fillRect(Math.round(m.x - 1.5), Math.round(m.y - 1.5), 3, 3);
+            ctx.restore();
+          });
+        }
+
+        ctx.strokeStyle = isNight ? 'rgba(148,163,184,0.28)' : theme.border; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(14, groundY + 2); ctx.lineTo(width - 14, groundY + 2); ctx.stroke();
+
+        if (pet.rideTimer > 0) {
+          ctx.fillStyle = isNight ? 'rgba(148,163,184,0.45)' : theme.muted;
+          const off = (pet.t * 115) % 40;
+          for (let gx = width; gx > 14; gx -= 40) ctx.fillRect(Math.round(gx - off), groundY + 7, 12, 2);
+          pet.leaves.forEach(lf => { ctx.fillStyle = lf.c; ctx.fillRect(Math.round(lf.x), Math.round(lf.y), 5, 4); });
+        }
+
+        pet.acorns.forEach(a => {
+          ctx.fillStyle = PAL.acornNut; ctx.fillRect(Math.round(a.x - 4), Math.round(a.y - 3), 8, 6);
+          ctx.fillStyle = PAL.acornCap; ctx.fillRect(Math.round(a.x - 5), Math.round(a.y - 6), 10, 3);
+        });
+        pet.polaroids.forEach(pl => {
+          ctx.save(); ctx.globalAlpha = Math.max(0, pl.life / pl.maxLife); ctx.translate(pl.x, pl.y); ctx.rotate(pl.rot);
+          ctx.fillStyle = '#FFFFFF'; ctx.fillRect(-6, -8, 12, 15); ctx.fillStyle = '#64B5F6'; ctx.fillRect(-4, -6, 8, 8); ctx.restore();
+        });
+
+        drawSquirrel(pet.x, groundY, p);
+        drawBird(pet.birdX, pet.birdY, Math.max(3.6, p - 1));
+
+        pet.particles.forEach(pt => {
+          ctx.save(); ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          const x = Math.round(pt.x), y = Math.round(pt.y);
+          if (pt.kind === 'heart') { ctx.fillStyle = '#E85D5D'; ctx.fillRect(x - 2, y - 2, 2, 2); ctx.fillRect(x + 2, y - 2, 2, 2); ctx.fillRect(x - 2, y, 6, 2); ctx.fillRect(x, y + 2, 2, 2); }
+          else if (pt.kind === 'note') { ctx.fillStyle = PAL.sunYellow; ctx.font = 'bold 13px monospace'; ctx.fillText('♪', x, y); }
+          else if (pt.kind === 'code') { ctx.fillStyle = isNight ? PAL.codeGreen : '#2E9E6E'; ctx.font = 'bold 10px monospace'; ctx.fillText(pt.text, x, y); }
+          else { ctx.fillStyle = pt.color; ctx.fillRect(x, y, 4, 4); }
+          ctx.restore();
+        });
+
+        if (pet.bubble) drawBubble(pet.x, pet.headPerchTimer > 0 ? groundY - 12 * p - 30 : groundY - 12 * p - 10, pet.bubble.text, Math.min(1, pet.bubble.ttl * 2));
+      }
+
+      resize();
+      window.addEventListener('resize', resize);
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
